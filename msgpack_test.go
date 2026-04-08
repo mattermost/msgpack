@@ -553,3 +553,51 @@ func TestPtrValueDecode(t *testing.T) {
 	require.NotNil(t, foo.Bar)
 	require.Equal(t, *foo.Bar, bar2)
 }
+
+func TestDecodeMapAllocLimit(t *testing.T) {
+	// Construct a msgpack buffer with a map32 header declaring a large number of entries
+	// but only providing a few valid key-value pairs. The decoder should not pre-allocate
+	// based on the declared size and should return an error when data is exhausted.
+	var buf bytes.Buffer
+	buf.WriteByte(0xdf) // map32 marker
+	// Declare 2 million entries (above maxMapSize of 1e6)
+	buf.Write([]byte{0x00, 0x1e, 0x84, 0x80}) // 2_000_000
+	// Provide only one valid key-value pair
+	buf.Write([]byte{0xa3}) // fixstr of length 3
+	buf.WriteString("foo")
+	buf.Write([]byte{0xa3}) // fixstr of length 3
+	buf.WriteString("bar")
+
+	var out map[string]interface{}
+	err := msgpack.Unmarshal(buf.Bytes(), &out)
+	require.Error(t, err)
+}
+
+func TestDecodeUntypedMapAllocLimit(t *testing.T) {
+	var buf bytes.Buffer
+	buf.WriteByte(0xdf) // map32 marker
+	buf.Write([]byte{0x00, 0x1e, 0x84, 0x80}) // 2_000_000
+	buf.Write([]byte{0xa3})
+	buf.WriteString("foo")
+	buf.Write([]byte{0xa3})
+	buf.WriteString("bar")
+
+	dec := msgpack.NewDecoder(&buf)
+	_, err := dec.DecodeUntypedMap()
+	require.Error(t, err)
+}
+
+func TestDecodeMapAllocLimitNormal(t *testing.T) {
+	// Normal small maps should still round-trip correctly.
+	in := map[string]interface{}{
+		"a": "b",
+		"c": map[string]interface{}{"d": "e"},
+	}
+	b, err := msgpack.Marshal(in)
+	require.Nil(t, err)
+
+	var out map[string]interface{}
+	err = msgpack.Unmarshal(b, &out)
+	require.Nil(t, err)
+	require.Equal(t, in, out)
+}
