@@ -601,3 +601,55 @@ func TestDecodeMapAllocLimitNormal(t *testing.T) {
 	require.Nil(t, err)
 	require.Equal(t, in, out)
 }
+
+func TestDecodeBin32AllocLimit(t *testing.T) {
+	// Construct a msgpack buffer with a bin32 header declaring a huge payload
+	// but providing no actual bytes. The decoder should not pre-allocate the
+	// declared length and should return an error when data is exhausted.
+	var buf bytes.Buffer
+	buf.WriteByte(0xc6)                         // bin32 marker
+	buf.Write([]byte{0xff, 0xff, 0xff, 0xff})   // declared length: 4,294,967,295
+	// no payload bytes follow
+
+	var out []byte
+	err := msgpack.Unmarshal(buf.Bytes(), &out)
+	require.Error(t, err)
+}
+
+func TestDecodeStr32AsBytesAllocLimit(t *testing.T) {
+	// Same attack via str32 decoded into a []byte target.
+	var buf bytes.Buffer
+	buf.WriteByte(0xdb)                         // str32 marker
+	buf.Write([]byte{0xff, 0xff, 0xff, 0xff})   // declared length: 4,294,967,295
+	// no payload bytes follow
+
+	var out []byte
+	err := msgpack.Unmarshal(buf.Bytes(), &out)
+	require.Error(t, err)
+}
+
+func TestDecodeBytesAllocLimitNormal(t *testing.T) {
+	// Normal byte slices and strings should still round-trip correctly.
+	in := []byte("hello, msgpack")
+	b, err := msgpack.Marshal(in)
+	require.Nil(t, err)
+
+	var out []byte
+	err = msgpack.Unmarshal(b, &out)
+	require.Nil(t, err)
+	require.Equal(t, in, out)
+}
+
+func TestDecodeBytesAllocLimitDisabled(t *testing.T) {
+	// With DisableAllocLimit the decoder should still read valid data correctly.
+	in := []byte("hello, msgpack")
+	b, err := msgpack.Marshal(in)
+	require.Nil(t, err)
+
+	dec := msgpack.NewDecoder(bytes.NewReader(b))
+	dec.DisableAllocLimit(true)
+	var out []byte
+	err = dec.Decode(&out)
+	require.Nil(t, err)
+	require.Equal(t, in, out)
+}
